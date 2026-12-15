@@ -35,17 +35,23 @@ def setup_logger(log_level: str = "INFO"):
     
     # File handler
     log_dir = Path("data/logs")
-    log_dir.mkdir(parents=True, exist_ok=True)
-    
-    logger.add(
-        log_dir / "app.log",
-        format="{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {name}:{function}:{line} - {message}",
-        level=log_level,
-        rotation="10 MB",
-        retention="7 days",
-        compression="zip",
-        encoding="utf-8"
-    )
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        logger.add(
+            log_dir / "app.log",
+            format="{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {name}:{function}:{line} - {message}",
+            level=log_level,
+            rotation="10 MB",
+            retention="7 days",
+            compression="zip",
+            encoding="utf-8"
+        )
+    except PermissionError as e:
+        # Usually caused by an earlier `sudo` run that made data/logs owned by root.
+        logger.warning(
+            f"Cannot write log file ({e}). Logging to console only. "
+            f"To repair, run: sudo chown -R \"$(whoami)\" data src"
+        )
     
     logger.info("Logger successfully initialized")
     return logger

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QFont
+from PyQt6.QtCore import QTimer
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
@@ -21,10 +22,37 @@ sys.path.insert(0, str(project_root))
 from utils.logger import setup_logger
 from utils.config_manager import ConfigManager
 from gui.main_window import MainWindow
+from utils.pmd3 import pmd3_base
 
 
 # Global reference so atexit/signal handlers can reach it
 _main_window = None
+_cleanup_done = False
+
+# PowerShell script that stops leftover `simulate-location play` processes.
+# `wmic` is not installed by default on new Windows 11 versions.
+# The script skips its own process, because its command line also has the pattern.
+_WIN_KILL_PS = (
+    "Get-CimInstance Win32_Process | "
+    "Where-Object { $_.CommandLine -like '*simulate-location*play*' -and $_.ProcessId -ne $PID } | "
+    "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }"
+)
+
+
+def _kill_location_processes() -> list:
+    """Stop all `simulate-location play` processes. Returns the stopped PIDs on Windows."""
+    if sys.platform == "win32":
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WIN_KILL_PS],
+            capture_output=True, text=True, timeout=15,
+            creationflags=subprocess.CREATE_NO_WINDOW
+        )
+        return [line.strip() for line in result.stdout.splitlines() if line.strip().isdigit()]
+    subprocess.run(
+        ["pkill", "-f", "simulate-location.*play"],
+        capture_output=True, timeout=5
+    )
+    return []
 
 
 def _cleanup_orphan_processes():
@@ -34,41 +62,10 @@ def _cleanup_orphan_processes():
     two competing location injectors running simultaneously.
     """
     try:
-        if sys.platform == "win32":
-            # Use tasklist to find pymobiledevice3 processes on Windows
-            result = subprocess.run(
-                ["tasklist", "/FI", "IMAGENAME eq python.exe", "/FO", "CSV", "/NH"],
-                capture_output=True, text=True, timeout=5
-            )
-            # Also try wmic for command line inspection
-            result2 = subprocess.run(
-                ["wmic", "process", "where",
-                 "commandline like '%simulate-location%play%'",
-                 "get", "processid"],
-                capture_output=True, text=True, timeout=5,
-                creationflags=subprocess.CREATE_NO_WINDOW
-            )
-            if result2.returncode == 0:
-                lines = result2.stdout.strip().split('\n')
-                for line in lines[1:]:  # skip header
-                    pid = line.strip()
-                    if pid.isdigit():
-                        try:
-                            subprocess.run(
-                                ["taskkill", "/F", "/PID", pid],
-                                capture_output=True, timeout=5,
-                                creationflags=subprocess.CREATE_NO_WINDOW
-                            )
-                            print(f"[Startup Cleanup] Killed orphaned simulate-location process PID {pid}")
-                        except Exception:
-                            pass
-        else:
-            # macOS / Linux logic using pkill -f
-            subprocess.run(
-                ["pkill", "-f", "simulate-location.*play"],
-                capture_output=True, timeout=5
-            )
-            print("[Startup Cleanup] Cleaned up orphaned location processes (macOS/Linux)")
+        pids = _kill_location_processes()
+        for pid in pids:
+            print(f"[Startup Cleanup] Killed orphaned simulate-location process PID {pid}")
+        print("[Startup Cleanup] Cleaned up orphaned location processes")
     except Exception as e:
         # Not critical — just log and continue
         print(f"[Startup Cleanup] Could not scan for orphans: {e}")
@@ -99,12 +96,16 @@ def _clear_stale_simulation():
             return
 
         # Pick the first tunnel
-        for udid, info in tunnels.items():
+        for udid, entries in tunnels.items():
+            # tunneld returns a list of tunnels for each device
+            info = entries[0] if isinstance(entries, list) and entries else entries
+            if not isinstance(info, dict):
+                break
             addr = info.get("tunnel-address") or info.get("address")
             port = info.get("tunnel-port") or info.get("port")
             if addr and port:
                 cmd = [
-                    "pymobiledevice3", "developer", "dvt",
+                    *pmd3_base(), "developer", "dvt",
                     "simulate-location", "clear",
                     "--rsd", str(addr), str(port)
                 ]
@@ -123,6 +124,11 @@ def _emergency_cleanup(*args):
     Last-resort cleanup invoked by atexit or OS signal.
     Kills any simulate-location play processes so the phone reverts to real GPS.
     """
+    global _cleanup_done
+    if _cleanup_done:
+        return
+    _cleanup_done = True
+
     try:
         config = ConfigManager()
         is_frozen = config.get('features.is_frozen', False)
@@ -130,19 +136,7 @@ def _emergency_cleanup(*args):
         is_frozen = False
 
     try:
-        if sys.platform == "win32":
-            subprocess.run(
-                ["wmic", "process", "where",
-                 "commandline like '%simulate-location%play%'",
-                 "call", "terminate"],
-                capture_output=True, timeout=5,
-                creationflags=subprocess.CREATE_NO_WINDOW
-            )
-        else:
-            subprocess.run(
-                ["pkill", "-f", "simulate-location.*play"],
-                capture_output=True, timeout=5
-            )
+        _kill_location_processes()
     except Exception:
         pass
 
@@ -152,6 +146,16 @@ def _emergency_cleanup(*args):
             _clear_stale_simulation()
         except Exception:
             pass
+
+
+def _on_signal(signum, frame):
+    """Ctrl+C / SIGTERM: clean up the phone, then close the application."""
+    _emergency_cleanup()
+    app = QApplication.instance()
+    if app is not None:
+        app.quit()
+    else:
+        sys.exit(0)
 
 
 def main():
@@ -176,8 +180,8 @@ def main():
 
     # Register safety nets so force-quit still cleans up the phone
     atexit.register(_emergency_cleanup)
-    signal.signal(signal.SIGINT, _emergency_cleanup)
-    signal.signal(signal.SIGTERM, _emergency_cleanup)
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
     
     try:
         logger.info(f"Config loaded: {config.get('app.name')} v{config.get('app.version')}")
@@ -198,6 +202,12 @@ def main():
         _main_window.show()
         
         logger.info("Application started successfully")
+
+        # Qt's event loop blocks Python signal handlers. A short timer
+        # gives Python a chance to run them (Ctrl+C, SIGTERM).
+        signal_timer = QTimer()
+        signal_timer.timeout.connect(lambda: None)
+        signal_timer.start(250)
         
         # Start event loop
         sys.exit(app.exec())

@@ -15,6 +15,7 @@ from loguru import logger
 
 from core.device_manager import DeviceManager
 from core.coordinate_utils import CoordinateUtils
+from utils.pmd3 import pmd3_base
 
 
 class LocationController:
@@ -224,7 +225,7 @@ class LocationController:
             logger.debug(f"GPX file created: {gpx_file}")
 
             cmd = [
-                "pymobiledevice3", "developer", "dvt",
+                *pmd3_base(), "developer", "dvt",
                 "simulate-location", "play"
             ] + rsd_args + [gpx_file]
 
@@ -282,7 +283,7 @@ class LocationController:
                 return False
 
             cmd = [
-                "pymobiledevice3", "developer", "dvt",
+                *pmd3_base(), "developer", "dvt",
                 "simulate-location", "clear"
             ] + rsd_args
 
@@ -432,7 +433,7 @@ class LocationController:
                 return False
 
             cmd = [
-                "pymobiledevice3", "developer", "dvt",
+                *pmd3_base(), "developer", "dvt",
                 "simulate-location", "play"
             ] + rsd_args + [gpx_file]
 
@@ -626,7 +627,7 @@ class LocationController:
                 return False
 
             cmd = [
-                "pymobiledevice3", "developer", "dvt",
+                *pmd3_base(), "developer", "dvt",
                 "simulate-location", "play"
             ] + rsd_args + [gpx_file]
 

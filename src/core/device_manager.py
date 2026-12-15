@@ -13,6 +13,8 @@ from typing import Optional, Dict, Any, List, Tuple
 import requests
 from loguru import logger
 
+from utils.pmd3 import pmd3_base
+
 
 class DeviceManager:
     """Manages iPhone device connections via Remote Tunneld with auto-start support"""
@@ -54,7 +56,7 @@ class DeviceManager:
                 startupinfo.wShowWindow = subprocess.SW_HIDE
                 creationflags = subprocess.CREATE_NO_WINDOW
 
-            cmd = [sys.executable, "-m", "pymobiledevice3", "remote", "tunneld"]
+            cmd = [*pmd3_base(), "remote", "tunneld"]
             
             subprocess.Popen(
                 cmd,
@@ -135,7 +137,7 @@ class DeviceManager:
 
         # Primary: lockdown info via RSD tunnel (most reliable path)
         try:
-            cmd = [sys.executable, "-m", "pymobiledevice3", "lockdown", "info"] + rsd_args
+            cmd = [*pmd3_base(), "lockdown", "info"] + rsd_args
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=12)
             if result.returncode == 0 and result.stdout.strip():
                 self._parse_lockdown_output(result.stdout, info)
@@ -146,7 +148,7 @@ class DeviceManager:
         if not info["name"] or info["model"] == "Unknown Model":
             try:
                 result = subprocess.run(
-                    [sys.executable, "-m", "pymobiledevice3", "usbmux", "list", "--no-color"],
+                    [*pmd3_base(), "usbmux", "list"],
                     capture_output=True, text=True, timeout=8
                 )
                 if result.returncode == 0 and result.stdout.strip():
@@ -229,6 +231,17 @@ class DeviceManager:
             "iPhone17,2": "iPhone 16 Pro Max",
             "iPhone17,3": "iPhone 16",
             "iPhone17,4": "iPhone 16 Plus",
+            "iPhone17,5": "iPhone 16e",
+            "iPhone18,1": "iPhone 17 Pro",
+            "iPhone18,2": "iPhone 17 Pro Max",
+            "iPhone18,3": "iPhone 17",
+            "iPhone18,4": "iPhone Air",
+            "iPhone18,5": "iPhone 17e",
+            "iPhone19,2": "iPhone 18 Pro",
+            "iPhone19,3": "iPhone 18 Pro Max",
+            "iPhone19,4": "iPhone Duo",
+            "iPhone19,7": "iPhone 18 Pro Max",
+            "iPhone14,6": "iPhone SE (3rd generation)",
             "iPhone14,7": "iPhone 14",
             "iPhone14,8": "iPhone 14 Plus",
             "iPhone14,2": "iPhone 13 Pro",
@@ -236,7 +249,17 @@ class DeviceManager:
             "iPhone14,4": "iPhone 13 Mini",
             "iPhone14,5": "iPhone 13",
         }
-        return model_map.get(raw, raw)
+        if raw in model_map:
+            return model_map[raw]
+        # Newer models: use the device list that ships with pymobiledevice3
+        try:
+            from pymobiledevice3.irecv_devices import IRECV_DEVICES
+            for device in IRECV_DEVICES:
+                if device.product_type == raw:
+                    return device.display_name
+        except Exception:
+            pass
+        return raw
 
     def _build_device_info_minimal(self, udid: str, tunnel: Dict[str, Any]) -> Dict[str, Any]:
         """Build minimal device_info from tunneld data only."""

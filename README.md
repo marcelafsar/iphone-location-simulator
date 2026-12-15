@@ -201,7 +201,7 @@ Marcel Location Simulator solves this by implementing a **flicker-free JavaScrip
 ---
 
 ### 3. Dynamic RSD Tunneling & pymobiledevice3 Background Spawner
-To simulate coordinates on iOS 16+, standard system protocols are no longer sufficient. The host PC must hook into the iPhone's **Remote Service Discovery (RSD)** port, verify developer certificates, and mount an active developer disk image. 
+To simulate coordinates on iOS 17+, standard system protocols are no longer sufficient. The host PC must hook into the iPhone's **Remote Service Discovery (RSD)** port, verify developer certificates, and mount an active developer disk image. 
 
 Here is how **DeviceManager (`device_manager.py`)** automates this complex protocol:
 1. **Daemon Verification:** Upon clicking "Connect", the application checks if port `49151` is currently listening. If not, it automatically spawns `pymobiledevice3 remote tunneld` as a hidden background process:
@@ -213,7 +213,7 @@ Here is how **DeviceManager (`device_manager.py`)** automates this complex proto
    )
    ```
 2. **Tunnel Retrieval:** The app queries the tunnel daemon REST endpoint (`GET http://127.0.0.1:49151/`) to find connected iOS devices and retrieve the target device's unique **UDID**, **tunnel-address**, and **tunnel-port**.
-3. **Telemetry Polling:** The system leverages the discovered UDID to call the usbmux and lockdown utilities, fetching details like the friendly device model name (mapping identifiers like `iPhone17,1` to friendly string `"iPhone 16 Pro"`) and the real-time battery charge percentage.
+3. **Telemetry Polling:** The system leverages the discovered UDID to call the usbmux and lockdown utilities, fetching details like the friendly device model name (mapping identifiers like `iPhone18,1` to friendly string `"iPhone 17 Pro"`; unknown identifiers fall back to the device list in pymobiledevice3) and the real-time battery charge percentage.
 
 ---
 

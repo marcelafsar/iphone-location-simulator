@@ -26,7 +26,7 @@
 - **Operating System:** Windows 10 or 11 (64-bit)
 - **Python:** Version 3.9 or higher (if running from source)
 - **Frameworks:** PyQt6, PyQt6-WebEngine
-- **Device Support:** iOS 16, 17, 18+ (iPhones)
+- **Device Support:** iOS 17 or later (iPhones). iOS 16 and earlier are not supported.
 - **Connection:** USB-A/C to Lightning or USB-C cable (MFi-certified highly recommended)
 
 ---
